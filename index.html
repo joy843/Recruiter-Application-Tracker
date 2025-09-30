@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Recruiter & Applications Tracker</title>
+  <!-- Nunito font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <!-- TailwindCSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Nunito', 'ui-sans-serif', 'system-ui'] },
+          colors: {
+            primary: { DEFAULT: '#2563eb' },
+            accent: { DEFAULT: '#22c55e' },
+          },
+          boxShadow: { soft: '0 10px 30px rgba(2,6,23,.10)' },
+          borderRadius: { xl2: '1.25rem' },
+        }
+      }
+    }
+  </script>
+  <!-- Vue 3 CDN (global build) -->
+  <script src="https://unpkg.com/vue@3.4.21/dist/vue.global.prod.js"></script>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'><rect width='256' height='256' rx='48' fill='%232563eb'/><path d='M56 176c0-38 32-60 72-60s72 22 72 60' fill='none' stroke='%23fff' stroke-width='16' stroke-linecap='round'/><circle cx='128' cy='92' r='26' fill='none' stroke='%23fff' stroke-width='16'/></svg>">
+  <style>
+    /* Hover effect */
+    .neon:hover { box-shadow: 0 0 0 2px rgba(37,99,235,.15), 0 24px 50px rgba(2,6,23,.18); transform: translateY(-2px); }
+    .fade-enter-active, .fade-leave-active { transition: opacity .15s ease; }
+    .fade-enter-from, .fade-leave-to { opacity: 0; }
+
+    /* Mobile-friendly form sizing: keep font-size >=16px to avoid iOS zoom, reduce paddings */
+    @media (max-width: 640px) {
+      .modal-card { padding: 12px !important; border-radius: 1rem; }
+      .modal-card h2 { font-size: 1.125rem; }
+      .modal-body { font-size: 0.95rem; }
+      .modal-body input,
+      .modal-body select,
+      .modal-body textarea { font-size: 16px; padding: 0.5rem 0.75rem; }
+      .modal-body label { font-size: 0.85rem; }
+      .modal-actions .btn { padding: 0.5rem 0.75rem; font-size: 0.95rem; }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800 font-sans">
+  <div id="app" class="max-w-7xl mx-auto p-4 md:p-8">
+    <!-- Header / Auth -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+      <div>
+        <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight">🎯 Recruiter & Applications Tracker</h1>
+        <p class="text-slate-600">Deux volets : <span class="font-semibold">Recruteurs</span> et <span class="font-semibold">Candidatures</span>. Connecte toi pour commencer.</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <div v-if="user" class="flex items-center gap-2 bg-white border rounded-2xl px-3 py-2 shadow-soft">
+          <img :src="user.photoURL" alt="avatar" class="w-8 h-8 rounded-full" />
+          <div class="leading-tight">
+            <div class="text-sm font-semibold">{{ user.displayName }}</div>
+            <div class="text-xs text-slate-500">{{ user.email }}</div>
+          </div>
+        </div>
+        <button v-if="!user" @click="signIn" 
+                class="flex items-center gap-2 bg-white border text-slate-700 hover:bg-slate-50 px-4 py-2 rounded-2xl shadow">
+          <img src="google.svg" alt="Google" class="w-5 h-5" />
+          <span>Se connecter avec Google</span>
+        </button>
+
+        <button v-else @click="signOutApp" class="px-4 py-2 rounded-2xl shadow border bg-white hover:bg-slate-50">Se déconnecter</button>
+      </div>
+    </header>
+
+    <template v-if="user">
+      <!-- Tabs -->
+      <nav class="inline-flex bg-white border rounded-2xl p-1 shadow mb-5">
+        <button @click="tab='recruiters'" :class="tab==='recruiters' ? 'bg-primary text-white' : 'bg-transparent'" class="px-4 py-2 rounded-xl">Recruteurs</button>
+        <button @click="tab='applications'" :class="tab==='applications' ? 'bg-primary text-white' : 'bg-transparent'" class="px-4 py-2 rounded-xl">Candidatures</button>
+      </nav>
+
+      <!-- ACTION BAR -->
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+        <div class="flex-1">
+          <input v-model.trim="q" type="search" placeholder="Rechercher (nom, entreprise, événement, tags, notes, poste, source)" class="w-full px-4 py-2 rounded-2xl border shadow-sm focus:outline-none focus:ring-2 focus:ring-primary" />
+        </div>
+        <div class="flex items-center gap-2">
+          <select v-model="statusFilter" class="px-3 py-2 rounded-2xl border shadow-sm">
+            <option value="">Statut (tous)</option>
+            <template v-if="tab==='recruiters'">
+              <option>À contacter</option>
+              <option>Contacté</option>
+              <option>Entretien</option>
+              <option>Stop</option>
+            </template>
+            <template v-else>
+              <option>Applied</option>
+              <option>HR Screen</option>
+              <option>Interview</option>
+              <option>Offer</option>
+              <option>Rejected</option>
+              <option>Ghosted</option>
+            </template>
+          </select>
+          <select v-model="sortBy" class="px-3 py-2 rounded-2xl border shadow-sm">
+            <option value="date_desc">Date (récent → ancien)</option>
+            <option value="date_asc">Date (ancien → récent)</option>
+            <option value="name_asc">Nom/Entreprise (A→Z)</option>
+          </select>
+          <button @click="openForm()" class="px-4 py-2 rounded-2xl shadow border bg-accent text-white border-accent hover:bg-green-600">+ Ajouter</button>
+        </div>
+      </div>
+
+      <!-- TAGS QUICK FILTER -->
+      <transition name="fade">
+        <div v-if="uniqueTags.length" class="mb-4 flex flex-wrap gap-2">
+          <button v-for="t in uniqueTags" :key="t" @click="toggleTag(t)" class="text-xs rounded-full px-2 py-0.5 border"
+            :class="tagFilter.includes(t) ? 'bg-blue-50 border-blue-300 text-blue-700' : 'bg-white hover:bg-slate-50'">#{{ t }}</button>
+          <button v-if="tagFilter.length" @click="tagFilter=[]" class="text-xs rounded-full px-2 py-0.5 border bg-white hover:bg-slate-50">Effacer tags</button>
+        </div>
+      </transition>
+
+      <!-- EMPTY STATE -->
+      <div v-if="filtered.length===0" class="text-center py-16 bg-white border rounded-xl2 shadow-soft">
+        <p class="text-lg">Aucun élément. Ajoute une fiche pour commencer.</p>
+        <button @click="openForm()" class="mt-4 px-4 py-2 rounded-2xl shadow border bg-primary text-white border-primary hover:bg-blue-700">Créer une fiche</button>
+      </div>
+
+      <!-- CARDS GRID -->
+      <div v-else class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <article v-for="item in filtered" :key="item.id" class="neon bg-white rounded-xl2 border shadow-soft p-4 flex flex-col">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h3 class="text-xl font-bold leading-tight">
+                <template v-if="tab==='recruiters'">{{ item.name || '—' }}</template>
+                <template v-else>{{ item.company || '—' }}</template>
+              </h3>
+              <p class="text-slate-600">
+                <template v-if="tab==='recruiters'">
+                  {{ item.role || 'Recruteur·e' }} · <span class="font-semibold">{{ item.company || '—' }}</span>
+                </template>
+                <template v-else>
+                  {{ item.role || item.jobTitle || 'Poste' }} · <span class="font-semibold">{{ item.source || '—' }}</span>
+                </template>
+              </p>
+            </div>
+            <span class="text-xs rounded-full px-2 py-0.5 border"
+              :class="statusClass(item.status)">{{ item.status || (tab==='recruiters' ? 'À contacter' : 'Applied') }}</span>
+          </div>
+
+          <dl class="mt-3 text-sm grid grid-cols-1 gap-1">
+            <div class="flex items-center gap-2"><span class="w-28 text-slate-500">Date</span><span>{{ formatDate(item.date) }}</span></div>
+            <template v-if="tab==='recruiters'">
+              <div class="flex items-center gap-2"><span class="w-28 text-slate-500">Événement</span><span class="font-medium">{{ item.event || '—' }}</span></div>
+              <div class="flex items-center gap-2"><span class="w-28 text-slate-500">LinkedIn</span>
+                <a :href="safeUrl(item.linkedin)" target="_blank" rel="noopener" class="text-blue-600 hover:underline break-all">{{ item.linkedin || '—' }}</a>
+              </div>
+              <div class="flex items-center gap-2"><span class="w-28 text-slate-500">Email</span><a v-if="item.email" :href="'mailto:'+item.email" class="text-blue-600 hover:underline">{{ item.email }}</a><span v-else>—</span></div>
+            </template>
+            <template v-else>
+              <div class="flex items-center gap-2"><span class="w-28 text-slate-500">Lien offre</span>
+                <a :href="safeUrl(item.linkJob)" target="_blank" rel="noopener" class="text-blue-600 hover:underline break-all">{{ item.linkJob || '—' }}</a>
+              </div>
+            </template>
+          </dl>
+
+          <p v-if="item.notes" class="mt-3 text-sm text-slate-700 line-clamp-2">{{ item.notes }}</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <span v-for="t in splitTags(item.tags)" :key="item.id + t" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs">#{{ t }}</span>
+          </div>
+
+          <div class="mt-4 flex items-center gap-2">
+            <button @click="openForm(item)" class="px-4 py-2 rounded-2xl shadow border bg-white hover:bg-slate-50">Modifier</button>
+            <button @click="duplicate(item)" class="px-4 py-2 rounded-2xl shadow border bg-white hover:bg-slate-50">Dupliquer</button>
+            <button @click="remove(item.id)" class="ml-auto px-4 py-2 rounded-2xl shadow border text-red-600 bg-white hover:bg-rose-50">Supprimer</button>
+          </div>
+        </article>
+      </div>
+
+      <!-- MODAL FORM -->
+      <transition name="fade">
+        <div v-if="showForm" 
+             class="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-10 overflow-y-auto">
+          <div class="w-full max-w-md md:max-w-2xl bg-white rounded-xl2 shadow-xl border p-3 md:p-6 relative max-h-screen overflow-y-auto modal-card">
+            <button @click="closeForm" class="absolute right-3 top-3 p-2 rounded-full hover:bg-slate-100" aria-label="Fermer">✕</button>
+            <h2 class="text-2xl md:text-3xl font-bold mb-4">{{ form.id ? 'Modifier' : 'Nouveau' }} — {{ tab==='recruiters' ? 'Recruteur' : 'Candidature' }}</h2>
+            <form @submit.prevent="save" class="modal-body">
+              <div class="grid md:grid-cols-2 gap-4">
+                <template v-if="tab==='recruiters'">
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Nom et prénom</label>
+                    <input v-model.trim="form.name" class="w-full px-3 py-2 rounded-2xl border shadow-sm" required />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Rôle / Titre</label>
+                    <input v-model.trim="form.role" class="w-full px-3 py-2 rounded-2xl border shadow-sm" placeholder="Talent Acquisition" />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Entreprise</label>
+                    <input v-model.trim="form.company" class="w-full px-3 py-2 rounded-2xl border shadow-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Événement</label>
+                    <input v-model.trim="form.event" class="w-full px-3 py-2 rounded-2xl border shadow-sm" placeholder="Salon de l'emploi UQTR" />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Date de rencontre</label>
+                    <input v-model="form.date" type="date" class="w-full px-3 py-2 rounded-2xl border shadow-sm" required />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">LinkedIn (URL)</label>
+                    <input v-model.trim="form.linkedin" type="url" class="w-full px-3 py-2 rounded-2xl border shadow-sm" placeholder="https://www.linkedin.com/in/..." />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Email</label>
+                    <input v-model.trim="form.email" type="email" class="w-full px-3 py-2 rounded-2xl border shadow-sm" />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Statut</label>
+                    <select v-model="form.status" class="w-full px-3 py-2 rounded-2xl border shadow-sm">
+                      <option>À contacter</option>
+                      <option>Contacté</option>
+                      <option>Entretien</option>
+                      <option>Stop</option>
+                    </select>
+                  </div>
+                </template>
+
+                <template v-else>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Entreprise</label>
+                    <input v-model.trim="form.company" class="w-full px-3 py-2 rounded-2xl border shadow-sm" required />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Poste</label>
+                    <input v-model.trim="form.role" class="w-full px-3 py-2 rounded-2xl border shadow-sm" placeholder="Développeur·se junior" />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Source</label>
+                    <input v-model.trim="form.source" class="w-full px-3 py-2 rounded-2xl border shadow-sm" placeholder="LinkedIn, Indeed, Site carrière..." />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Date d'envoi</label>
+                    <input v-model="form.date" type="date" class="w-full px-3 py-2 rounded-2xl border shadow-sm" required />
+                  </div>
+                  <div class="md:col-span-2">
+                    <label class="block text-sm font-semibold mb-1">Lien de l'offre</label>
+                    <input v-model.trim="form.linkJob" class="w-full px-3 py-2 rounded-2xl border shadow-sm" placeholder="https://..." />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-semibold mb-1">Statut candidature</label>
+                    <select v-model="form.status" class="w-full px-3 py-2 rounded-2xl border shadow-sm">
+                      <option>Applied</option>
+                      <option>HR Screen</option>
+                      <option>Interview</option>
+                      <option>Offer</option>
+                      <option>Rejected</option>
+                      <option>Ghosted</option>
+                    </select>
+                  </div>
+                </template>
+
+                <div class="md:col-span-2">
+                  <label class="block text-sm font-semibold mb-1">Tags (séparés par des virgules)</label>
+                  <input v-model.trim="form.tags" class="w-full px-3 py-2 rounded-2xl border shadow-sm" placeholder="ex: cloud, ia, stage" />
+                </div>
+                <div class="md:col-span-2">
+                  <label class="block text-sm font-semibold mb-1">Notes</label>
+                  <textarea v-model.trim="form.notes" rows="4" class="w-full px-3 py-2 rounded-2xl border shadow-sm" placeholder="Ce qu'on s'est dit, relances, deadlines..."></textarea>
+                </div>
+              </div>
+              <div class="mt-5 flex items-center gap-2 modal-actions">
+                <button type="submit" class="px-4 py-2 rounded-2xl shadow border bg-primary text-white border-primary hover:bg-blue-700">Sauvegarder</button>
+                <button type="button" @click="closeForm" class="px-4 py-2 rounded-2xl shadow border bg-white hover:bg-slate-50">Annuler</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </transition>
+    </template>
+
+    <section v-else class="bg-white border rounded-xl2 shadow-soft p-8 text-center">
+      <h2 class="text-2xl font-bold mb-2">Connecte-toi pour commencer</h2>
+      <p class="text-slate-600 mb-4">Clique sur « Se connecter avec Google » pour créer automatiquement ton espace sécurisé.</p>
+      <button @click="signIn" 
+              class="flex items-center gap-2 bg-white border text-slate-700 hover:bg-slate-50 px-4 py-2 rounded-2xl shadow">
+        <img src="google.svg" alt="Google" class="w-5 h-5" />
+        <span>Se connecter avec Google</span>
+      </button>
+    </section>
+  </div>
+
+  <!-- Firebase (module) + App code -->
+  <script type="module">
+    const { createApp } = window.Vue;
+
+    // 1) CONFIG FIREBASE
+    const firebaseConfig = {
+      apiKey: "AIzaSyBxn0vwEm4WUXllmpgx9izY5i7KWGpUw4k",
+      authDomain: "lynjoyce-job-tracker.firebaseapp.com",
+      projectId: "lynjoyce-job-tracker",
+      storageBucket: "lynjoyce-job-tracker.firebasestorage.app",
+      messagingSenderId: "301307423300",
+      appId: "1:301307423300:web:8ae6d306ae86921316ea11"
+    };
+
+    // 2) Import Firebase SDK (modular)
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js';
+    import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js';
+    import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js';
+
+    const appFB = initializeApp(firebaseConfig);
+    const auth = getAuth(appFB);
+    const db = getFirestore(appFB);
+    const provider = new GoogleAuthProvider();
+
+    function uid() { return 'id-' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36); }
+
+    createApp({
+      data(){
+        return {
+          user: null,
+          tab: 'recruiters', // 'recruiters' | 'applications'
+          q: '',
+          statusFilter: '',
+          sortBy: 'date_desc',
+          tagFilter: [],
+          items: [], // current tab items (realtime)
+          unsub: null,
+          showForm: false,
+          // On garde la propriété id pour l'UI, mais on ne l'enverra plus dans Firestore (voir save()).
+          form: this.emptyForm(),
+        }
+      },
+      computed:{
+        filtered(){
+          let list = [...this.items];
+          const q = this.q.trim().toLowerCase();
+          if (q){
+            list = list.filter(it => (
+              (it.name||'').toLowerCase().includes(q) ||
+              (it.company||'').toLowerCase().includes(q) ||
+              (it.event||'').toLowerCase().includes(q) ||
+              (it.tags||'').toLowerCase().includes(q) ||
+              (it.notes||'').toLowerCase().includes(q) ||
+              (it.role||'').toLowerCase().includes(q) ||
+              (it.source||'').toLowerCase().includes(q)
+            ));
+          }
+          if (this.statusFilter) list = list.filter(it => (it.status||'') === this.statusFilter);
+          // sort
+          const byDate = (a,b)=> (a.date||'') < (b.date||'') ? -1 : (a.date||'') > (b.date||'') ? 1 : 0;
+          const byName = (a,b)=> ( (this.tab==='recruiters' ? (a.name||'') : (a.company||'') ).localeCompare(this.tab==='recruiters' ? (b.name||'') : (b.company||'')) );
+          if (this.sortBy === 'date_desc') list.sort((a,b)=> -byDate(a,b));
+          if (this.sortBy === 'date_asc')  list.sort(byDate);
+          if (this.sortBy === 'name_asc')  list.sort(byName);
+          // tag AND filter
+          if (this.tagFilter.length){
+            list = list.filter(it => {
+              const tags = this.splitTags(it.tags);
+              return this.tagFilter.every(t => tags.includes(t));
+            });
+          }
+          return list;
+        },
+        uniqueTags(){
+          const s = new Set();
+          for (const it of this.items) for (const t of this.splitTags(it.tags)) s.add(t);
+          return Array.from(s).sort();
+        }
+      },
+      watch:{
+        tab(){ this.bindRealtime(); this.q=''; this.statusFilter=''; this.tagFilter=[]; this.sortBy='date_desc'; },
+        user(){ this.bindRealtime(); }
+      },
+      mounted(){
+        onAuthStateChanged(auth, (u)=>{ this.user = u || null; });
+      },
+      methods:{
+        // helpers
+        emptyForm(){ return { id:'', name:'', role:'', company:'', event:'', date:'', linkedin:'', email:'', status: this.tab==='recruiters'?'À contacter':'Applied', source:'', linkJob:'', tags:'', notes:'', createdAt:null, updatedAt:null }; },
+        splitTags(v){ return (v||'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>x.replace(/^#/,'').toLowerCase()); },
+        toggleTag(t){ const i=this.tagFilter.indexOf(t); if(i>=0)this.tagFilter.splice(i,1); else this.tagFilter.push(t); },
+        formatDate(d){ if(!d) return '—'; try{ return new Date(d+'T12:00:00').toLocaleDateString('fr-CA'); }catch{ return d; } },
+        safeUrl(u){ if(!u) return '#'; try{ const url=new URL(u); return url.href; }catch{ return '#'; } },
+        statusClass(s){
+          const base='';
+          const map = {
+            'À contacter': 'bg-amber-50 text-amber-700 border-amber-200',
+            'Contacté': 'bg-blue-50 text-blue-700 border-blue-200',
+            'Entretien': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            'Stop': 'bg-rose-50 text-rose-700 border-rose-200',
+            'Applied': 'bg-blue-50 text-blue-700 border-blue-200',
+            'HR Screen': 'bg-violet-50 text-violet-700 border-violet-200',
+            'Interview': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            'Offer': 'bg-teal-50 text-teal-700 border-teal-200',
+            'Rejected': 'bg-rose-50 text-rose-700 border-rose-200',
+            'Ghosted': 'bg-slate-100 text-slate-700 border-slate-200'
+          };
+          return 'text-xs rounded-full px-2 py-0.5 border ' + (map[s]||'bg-slate-100 text-slate-700 border-slate-200');
+        },
+
+        // auth
+        async signIn(){ await signInWithPopup(auth, provider); },
+        async signOutApp(){ await signOut(auth); },
+
+        // realtime binding
+        bindRealtime(){
+          if (!this.user) { this.items = []; if(this.unsub) this.unsub(); return; }
+          if (this.unsub) this.unsub();
+          const colName = this.tab === 'recruiters' ? 'recruiters' : 'applications';
+          const colRef = collection(db, 'users', this.user.uid, colName);
+          const qy = query(colRef, orderBy('date', 'desc'));
+          this.unsub = onSnapshot(qy, snap => {
+            const arr = [];
+            // IMPORTANT: d.data() d'abord, puis id:d.id pour que l'ID Firestore gagne toujours
+            snap.forEach(d => arr.push({ ...d.data(), id: d.id }));
+            this.items = arr;
+          });
+        },
+
+        // CRUD
+        openForm(item){ this.form = item ? { ...item } : this.emptyForm(); if(!this.form.date) this.form.date = new Date().toISOString().slice(0,10); this.showForm = true; },
+        closeForm(){ this.showForm = false; },
+        async save(){
+          if (!this.user) return alert('Connecte-toi.');
+          const colName = this.tab === 'recruiters' ? 'recruiters' : 'applications';
+          const colRef = collection(db, 'users', this.user.uid, colName);
+          const now = serverTimestamp();
+          // ⚠️ On n'envoie pas "id" dans Firestore pour éviter d'écraser l'identifiant Firestore
+          const { id, ...rest } = this.form;
+          const payload = { ...rest, updatedAt: now };
+          if (!this.form.id){
+            payload.createdAt = now;
+            const ref = await addDoc(colRef, payload);
+            this.form.id = ref.id; // on garde pour l'UI
+          } else {
+            const ref = doc(db, 'users', this.user.uid, colName, this.form.id);
+            await updateDoc(ref, payload);
+          }
+          this.showForm = false;
+        },
+        async remove(item) {
+          const id = typeof item === 'string' ? item : item?.id;
+          if (!id || typeof id !== 'string' || !id.trim()) {
+            console.warn('Suppression annulée: id manquant', item);
+            alert("Impossible de supprimer: identifiant du document manquant.");
+            return;
+          }
+          if (!confirm('Supprimer ?')) return;
+
+          const colName = this.tab === 'recruiters' ? 'recruiters' : 'applications';
+          await deleteDoc(doc(db, 'users', this.user.uid, colName, id));
+        },
+        async duplicate(item){ 
+          const copy = { ...item }; 
+          delete copy.id; 
+          copy.notes = (copy.notes ? copy.notes + ' [Copie]' : '[Copie]'); 
+          const colName = this.tab==='recruiters' ? 'recruiters' : 'applications'; 
+          await addDoc(collection(db,'users',this.user.uid,colName), { 
+            ...copy, 
+            createdAt: serverTimestamp(), 
+            updatedAt: serverTimestamp() 
+          }); 
+        },
+
+      }
+    }).mount('#app');
+  </script>
+
+  <!-- Quick Firestore Security Rules (à copier dans Console > Firestore > Rules)
+  rules_version = '2';
+  service cloud.firestore {
+    match /databases/{database}/documents {
+      match /users/{userId}/{collection}/{doc} {
+        allow read, write: if request.auth != null && request.auth.uid == userId; // chaque utilisateur voit/édite uniquement ses données
+      }
+    }
+  }
+  -->
+</body>
+</html>
